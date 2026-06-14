@@ -31,8 +31,6 @@ namespace TakeAllCooked.Patches
 
         private static bool HasAnyDoneItem(CookingStation station)
         {
-            // Reuse the same helper if you already made one in CookingStationInteractPatch.
-            // Otherwise, simplest first version:
             return CookingStationInteractPatch.CountDoneSlots(station) > 0;
         }
 

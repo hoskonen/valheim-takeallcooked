@@ -1,7 +1,7 @@
-﻿using System;
-using System.Reflection;
+﻿using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
+using System.Collections.Generic;
 
 namespace TakeAllCooked.Patches
 {
@@ -34,19 +34,44 @@ namespace TakeAllCooked.Patches
                 return true;
             }
 
-            int doneSlots = CountDoneSlots(__instance);
+            List<CookingStation> stations = GetTargetStations(__instance);
 
-            if (doneSlots <= 0)
+            int totalReadySlots = 0;
+
+            foreach (CookingStation station in stations)
             {
-                Plugin.DebugLog("TakeAllCooked: no cooked items found, allowing vanilla interaction.");
+                totalReadySlots += CountDoneSlots(station);
+            }
+
+            if (totalReadySlots <= 0)
+            {
+                Plugin.DebugLog("TakeAllCooked: no finished outputs found, allowing vanilla interaction.");
                 return true;
             }
 
-            int removedSlots = TakeAllDoneItems(__instance, user, doneSlots);
+            int totalRemovedSlots = 0;
+            int stationsWithReadyOutputs = 0;
 
-            Plugin.DebugLog($"TakeAllCooked: removed {removedSlots} cooked slot(s).");
+            foreach (CookingStation station in stations)
+            {
+                int doneSlots = CountDoneSlots(station);
 
-            __result = removedSlots > 0;
+                if (doneSlots <= 0)
+                {
+                    continue;
+                }
+
+                stationsWithReadyOutputs++;
+
+                int removedSlots = TakeAllDoneItems(station, user, doneSlots);
+                totalRemovedSlots += removedSlots;
+
+                Plugin.DebugLog($"TakeAllCooked: removed {removedSlots} finished output(s) from station {station.name}.");
+            }
+
+            Plugin.DebugLog($"TakeAllCooked: removed {totalRemovedSlots} finished output(s) from {stationsWithReadyOutputs} station(s) with ready output(s).");
+
+            __result = totalRemovedSlots > 0;
             return false;
         }
 
@@ -177,17 +202,83 @@ namespace TakeAllCooked.Patches
             return result is bool done && done;
         }
 
-        private static bool IsBurntItem(CookingStation station, string itemName)
-        {
-            ItemDrop burntItem = station.m_overCookedItem;
-            return burntItem != null && itemName == burntItem.name;
-        }
-
         private sealed class SlotData
         {
             public string ItemName;
             public float CookedTime;
             public object Status;
+        }
+
+        private static List<CookingStation> GetTargetStations(CookingStation origin)
+        {
+            List<CookingStation> result = new List<CookingStation>();
+
+            if (origin == null)
+            {
+                return result;
+            }
+
+            result.Add(origin);
+
+            if (Plugin.EnableNearbyStations?.Value != true)
+            {
+                return result;
+            }
+
+            float radius = Mathf.Max(0f, Plugin.NearbyStationRadius.Value);
+            int maxStations = Mathf.Max(1, Plugin.MaxNearbyStations.Value);
+
+            if (radius <= 0f || maxStations <= 1)
+            {
+                return result;
+            }
+
+            CookingStation[] allStations = UnityEngine.Object.FindObjectsByType<CookingStation>(FindObjectsSortMode.None);
+
+            List<CookingStationDistance> nearby = new List<CookingStationDistance>();
+
+            foreach (CookingStation station in allStations)
+            {
+                if (station == null || station == origin)
+                {
+                    continue;
+                }
+
+                float distance = Vector3.Distance(origin.transform.position, station.transform.position);
+
+                if (distance > radius)
+                {
+                    continue;
+                }
+
+                nearby.Add(new CookingStationDistance
+                {
+                    Station = station,
+                    Distance = distance
+                });
+            }
+
+            nearby.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+
+            foreach (CookingStationDistance entry in nearby)
+            {
+                if (result.Count >= maxStations)
+                {
+                    break;
+                }
+
+                result.Add(entry.Station);
+            }
+
+            Plugin.DebugLog($"TakeAllCooked: found {result.Count} target cooking station(s).");
+
+            return result;
+        }
+
+        private sealed class CookingStationDistance
+        {
+            public CookingStation Station;
+            public float Distance;
         }
     }
 }
